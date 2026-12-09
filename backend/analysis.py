@@ -4,6 +4,7 @@ The first request trains cached models in memory using the bundled historical
 dataset. Only features available before IPO listing are used for prediction.
 """
 from functools import lru_cache
+from threading import Lock
 from pathlib import Path
 from urllib.request import urlretrieve
 
@@ -19,6 +20,7 @@ from sklearn.svm import SVR
 from sklearn.tree import DecisionTreeRegressor
 
 CSV_PATH = Path(__file__).resolve().parent / "data" / "ipo_history.csv"
+_TRAIN_LOCK = Lock()
 INPUTS = ("issue_size", "offer_price", "qib", "hni", "rii", "total")
 FEATURES = ("log_issue", "offer_price", "log_qib", "log_hni", "log_rii", "log_total")
 LABELS = ("Issue size", "Offer price", "QIB", "HNI", "Retail", "Total subscription")
@@ -103,7 +105,7 @@ def _rounded(value):
 
 
 @lru_cache(maxsize=1)
-def get_bundle():
+def _train_bundle():
     df = load_dataset()
     training = df[df.date < pd.Timestamp("2023-01-01")]
     testing = df[df.date >= pd.Timestamp("2023-01-01")]
@@ -163,6 +165,12 @@ def get_bundle():
         "train_count": len(training), "test_count": len(testing),
         "baseline_mean_all": float(df.gain.mean()),
     }
+
+
+def get_bundle():
+    # First browser load requests three endpoints simultaneously; train only once.
+    with _TRAIN_LOCK:
+        return _train_bundle()
 
 
 def _points(actual, predicted, testing):
