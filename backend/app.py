@@ -2,7 +2,7 @@
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 
-from analysis import overview, dataset_view, models_view, predict
+from analysis import overview, dataset_view, models_view, predict, catalog, backtest, simulate
 
 app = Flask(__name__)
 CORS(app)
@@ -32,6 +32,27 @@ def models_route():
 def predict_route():
     try:
         return jsonify(predict(request.get_json(silent=True)))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.get("/api/ipos")
+def ipos_route():
+    return jsonify(catalog())
+
+
+@app.get("/api/backtest/<int:ipo_id>")
+def backtest_route(ipo_id):
+    try:
+        return jsonify(backtest(ipo_id))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.post("/api/simulate")
+def simulate_route():
+    try:
+        return jsonify(simulate(request.get_json(silent=True)))
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 

@@ -268,3 +268,61 @@ def predict(inputs):
         "historical_end": bundle["data"].date.max().date().isoformat(),
         "disclaimer": "Educational statistical estimates, not investment advice. Historical accuracy does not guarantee future results.",
     }
+
+
+def catalog():
+    df = get_bundle()["data"]
+    return [{"id": int(i), "name": str(r["name"]), "date": r.date.date().isoformat(),
+             **{k: float(r[k]) for k in INPUTS}, "gain": float(r.gain)}
+            for i, r in df.iloc[::-1].iterrows()]
+
+
+@lru_cache(maxsize=64)
+def backtest(ipo_id):
+    df = get_bundle()["data"]
+    if ipo_id not in df.index:
+        raise ValueError("IPO not found.")
+    row = df.loc[ipo_id]
+    train = df[df.date < row.date]
+    if len(train) < 50:
+        raise ValueError("At least 50 earlier IPOs are needed for this replay.")
+    x = row[list(FEATURES)].to_frame().T.astype(float)
+    actual = float(row.gain)
+    results = []
+    for name, model in _model_specs().items():
+        model.fit(train[list(FEATURES)], train.gain)
+        gain = float(model.predict(x)[0])
+        results.append({"name": name, "gain": round(gain, 2),
+                        "error": round(abs(gain-actual), 2)})
+    results.sort(key=lambda r: r["error"])
+    return {"name": str(row["name"]), "date": row.date.date().isoformat(),
+            "actual": actual, "training_count": len(train), "predictions": results}
+
+
+def simulate(payload):
+    if not isinstance(payload, dict):
+        raise ValueError("Invalid scenario.")
+    values = payload.get("inputs")
+    predict(values)  # validate inputs
+    field = payload.get("field", "total")
+    if field not in ("total", "qib", "hni", "rii"):
+        raise ValueError("Choose a subscription variable.")
+    try:
+        maximum = float(payload.get("maximum", 100))
+    except (TypeError, ValueError):
+        raise ValueError("Invalid maximum.")
+    if not np.isfinite(maximum) or not 1 <= maximum <= 1000:
+        raise ValueError("Maximum must be between 1 and 1000.")
+    bundle = get_bundle()
+    levels = np.linspace(0, maximum, 61)
+    rows = []
+    for level in levels:
+        v = {k: float(values[k]) for k in INPUTS}
+        v[field] = level
+        rows.append({"log_issue": np.log1p(v["issue_size"]), "offer_price": v["offer_price"],
+                     **{"log_"+k: np.log1p(v[k]) for k in ("qib","hni","rii","total")}})
+    x = pd.DataFrame(rows, columns=list(FEATURES))
+    curves = {name: model.predict(x) for name, model in bundle["models"].items()}
+    return [{"subscription": round(float(level), 3),
+             **{name: round(float(y[i]), 3) for name, y in curves.items()}}
+            for i, level in enumerate(levels)]
