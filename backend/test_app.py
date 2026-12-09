@@ -29,5 +29,22 @@ class CapstoneTests(unittest.TestCase):
         self.assertEqual(client.post("/api/predict", json={"offer_price": -1}).status_code, 400)
 
 
+class InteractiveTests(unittest.TestCase):
+    def test_replay_and_simulator(self):
+        client = app.test_client()
+        records = client.get("/api/ipos").get_json()
+        self.assertGreater(len(records), 500)
+        latest = records[0]
+        replay = client.get("/api/backtest/" + str(latest["id"]))
+        self.assertEqual(replay.status_code, 200)
+        data = replay.get_json()
+        self.assertEqual(len(data["predictions"]), 10)
+        self.assertEqual(data["training_count"], sum(r["date"] < latest["date"] for r in records))
+        scenario = client.post("/api/simulate", json={"inputs": latest, "field": "total", "maximum": 100})
+        self.assertEqual(scenario.status_code, 200)
+        self.assertEqual(len(scenario.get_json()), 61)
+        self.assertEqual(len(scenario.get_json()[0]), 11)
+
+
 if __name__ == "__main__":
     unittest.main()
