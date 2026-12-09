@@ -5,6 +5,7 @@ dataset. Only features available before IPO listing are used for prediction.
 """
 from functools import lru_cache
 from threading import Lock
+from live_feed import live_feed
 from pathlib import Path
 from urllib.request import urlretrieve
 
@@ -22,8 +23,9 @@ from sklearn.tree import DecisionTreeRegressor
 CSV_PATH = Path(__file__).resolve().parent / "data" / "ipo_history.csv"
 _TRAIN_LOCK = Lock()
 INPUTS = ("issue_size", "offer_price", "qib", "hni", "rii", "total")
-FEATURES = ("log_issue", "offer_price", "log_qib", "log_hni", "log_rii", "log_total")
+FEATURES = ("log_issue", "offer_price", "log_total")
 LABELS = ("Issue size", "Offer price", "QIB", "HNI", "Retail", "Total subscription")
+MODEL_LABELS = ("Issue size", "Offer price", "Total subscription")
 SOURCE_URL = "https://github.com/nathriddhima/Indian-IPO-EDA/blob/main/Initial%20Public%20Offering%2000.csv"
 RAW_DATA_URL = "https://raw.githubusercontent.com/nathriddhima/Indian-IPO-EDA/main/Initial%20Public%20Offering%2000.csv"
 
@@ -44,7 +46,7 @@ def ensure_dataset():
                            + SOURCE_URL + " and save it as backend/data/ipo_history.csv.") from exc
 
 
-def load_dataset():
+def load_dataset(feed_records=()):
     ensure_dataset()
     frame = pd.read_csv(CSV_PATH, encoding="cp1252").iloc[:, :13].copy()
     frame.columns = ["date", "name", "issue_size", "qib", "hni", "rii", "total",
@@ -66,6 +68,12 @@ def load_dataset():
     frame = frame[(frame["issue_size"] >= 0) & (frame["offer_price"] > 0)]
     for col in ("qib", "hni", "rii", "total"):
         frame = frame[frame[col] >= 0]
+    cutoff = frame.date.max()
+    extra = pd.DataFrame([{"date": r["date"], "name": r["name"], "issue_size": r["issue_size"], "offer_price": r["offer_price"], "total": r["total"], "gain": r["gain"]} for r in feed_records if r.get("board") == "mainboard" and r.get("stage") in ("listed", "post_listing") and r.get("date") and all(r.get(k) is not None for k in ("issue_size","offer_price","total","gain"))])
+    if not extra.empty:
+        extra["date"] = pd.to_datetime(extra.date, errors="coerce")
+        extra = extra[(extra.date > cutoff) & (extra.date <= pd.Timestamp.now().normalize()) & (extra.issue_size > 0) & (extra.offer_price > 0) & (extra.total >= 0) & (extra.gain >= -100)].drop_duplicates(["name","date"])
+        frame = pd.concat([frame, extra], ignore_index=True)
     frame.sort_values("date", inplace=True)
     frame.reset_index(drop=True, inplace=True)
     frame["log_issue"] = np.log1p(frame["issue_size"])
@@ -105,8 +113,8 @@ def _rounded(value):
 
 
 @lru_cache(maxsize=1)
-def _train_bundle():
-    df = load_dataset()
+def _train_bundle(version=None):
+    df = load_dataset(_feed_records)
     training = df[df.date < pd.Timestamp("2023-01-01")]
     testing = df[df.date >= pd.Timestamp("2023-01-01")]
     if len(training) < 50 or len(testing) < 20:
@@ -154,7 +162,7 @@ def _train_bundle():
     pi = permutation_importance(reference_model, x_test, y_test, scoring="neg_mean_absolute_error",
                                 n_repeats=6, random_state=42)
     importance = [{"name": name, "importance": _rounded(value)}
-                  for name, value in zip(LABELS, pi.importances_mean)]
+                  for name, value in zip(MODEL_LABELS, pi.importances_mean)]
     importance.sort(key=lambda d: d["importance"], reverse=True)
 
     return {
@@ -167,10 +175,19 @@ def _train_bundle():
     }
 
 
+_feed_records = []
+_feed_version = None
+
 def get_bundle():
-    # First browser load requests three endpoints simultaneously; train only once.
+    global _feed_records, _feed_version
     with _TRAIN_LOCK:
-        return _train_bundle()
+        feed = live_feed()
+        version = feed.get("generated")
+        if version != _feed_version:
+            _feed_records = feed["records"]
+            _feed_version = version
+            backtest.cache_clear()
+        return _train_bundle(version)
 
 
 def _points(actual, predicted, testing):
@@ -234,9 +251,9 @@ def models_view():
 
 def predict(inputs):
     if not isinstance(inputs, dict):
-        raise ValueError("Provide JSON with six IPO input values.")
+        raise ValueError("Provide JSON with three IPO input values.")
     values = {}
-    for field in INPUTS:
+    for field in ("issue_size", "offer_price", "total"):
         try:
             number = float(inputs[field])
         except (KeyError, TypeError, ValueError, OverflowError):
@@ -247,8 +264,7 @@ def predict(inputs):
 
     row = {
         "log_issue": np.log1p(values["issue_size"]), "offer_price": values["offer_price"],
-        "log_qib": np.log1p(values["qib"]), "log_hni": np.log1p(values["hni"]),
-        "log_rii": np.log1p(values["rii"]), "log_total": np.log1p(values["total"]),
+        "log_total": np.log1p(values["total"]),
     }
     x = pd.DataFrame([row], columns=list(FEATURES))
     bundle = get_bundle()
@@ -273,7 +289,7 @@ def predict(inputs):
 def catalog():
     df = get_bundle()["data"]
     return [{"id": int(i), "name": str(r["name"]), "date": r.date.date().isoformat(),
-             **{k: float(r[k]) for k in INPUTS}, "gain": float(r.gain)}
+             **{k: (float(r[k]) if pd.notna(r[k]) else None) for k in INPUTS}, "gain": float(r.gain)}
             for i, r in df.iloc[::-1].iterrows()]
 
 
@@ -305,7 +321,7 @@ def simulate(payload):
     values = payload.get("inputs")
     predict(values)  # validate inputs
     field = payload.get("field", "total")
-    if field not in ("total", "qib", "hni", "rii"):
+    if field != "total":
         raise ValueError("Choose a subscription variable.")
     try:
         maximum = float(payload.get("maximum", 100))
@@ -317,10 +333,10 @@ def simulate(payload):
     levels = np.linspace(0, maximum, 61)
     rows = []
     for level in levels:
-        v = {k: float(values[k]) for k in INPUTS}
+        v = {k: float(values[k]) for k in ("issue_size","offer_price","total")}
         v[field] = level
         rows.append({"log_issue": np.log1p(v["issue_size"]), "offer_price": v["offer_price"],
-                     **{"log_"+k: np.log1p(v[k]) for k in ("qib","hni","rii","total")}})
+                     "log_total": np.log1p(v["total"])})
     x = pd.DataFrame(rows, columns=list(FEATURES))
     curves = {name: model.predict(x) for name, model in bundle["models"].items()}
     return [{"subscription": round(float(level), 3),
