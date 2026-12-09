@@ -1,6 +1,7 @@
 """Standalone Flask API for the IPO Analytics capstone."""
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from live_feed import live_feed
 
 from analysis import overview, dataset_view, models_view, predict, catalog, backtest, simulate
 
@@ -55,6 +56,11 @@ def simulate_route():
         return jsonify(simulate(request.get_json(silent=True)))
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+
+
+@app.get("/api/live")
+def live_route():
+    return jsonify(live_feed())
 
 
 if __name__ == "__main__":
