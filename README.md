@@ -6,14 +6,12 @@ This project is intentionally independent of **Stockify**. It has **no TensorFlo
 
 ## What the website includes
 
-| Page | What you can demonstrate |
-|---|---|
-| **Overview** | Dataset size, best-model scores and experiment workflow |
-| **Dataset Explorer** | Gain distribution, subscription distribution, year-wise mean gains, correlation heatmap, descriptive statistics and sample rows |
-| **IPO Predictor** | Enter six IPO inputs and receive **all 10 model predictions at once**, with predicted listing prices, a best-performing-model highlight, and a quantile-modeled range |
-| **Model Comparison** | Rank by test MAE, RMSE or R²; compare train/test metrics and inspect overfitting |
-| **Model Diagnostics** | Actual-vs-predicted and residual scatterplots for each model; permutation feature importance; quantile interval coverage |
-| **Methodology** | Explanations of the algorithms, data leakage, preprocessing and evaluation |
+- Explore: searchable historical IPO directory with year filters.
+- Predict: six inputs and ten model forecasts, with historical MAE.
+- Simulator: vary one subscription feature, plot ten fitted model curves, and inspect predictions at sampled levels.
+- Backtesting: retrain on strictly earlier dated IPOs, reveal the actual gain, and compare errors. Overall holdout metrics are also available here.
+
+Historical inputs in Predict are hypothetical scenarios using models refitted on all history; use Backtesting for date-safe historical forecasts. The source dates are used as supplied. No live IPO feed is integrated.
 
 ## Set up in VS Code (Windows)
 
