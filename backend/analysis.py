@@ -5,6 +5,7 @@ dataset. Only features available before IPO listing are used for prediction.
 """
 from functools import lru_cache
 from pathlib import Path
+from urllib.request import urlretrieve
 
 import numpy as np
 import pandas as pd
@@ -22,13 +23,27 @@ INPUTS = ("issue_size", "offer_price", "qib", "hni", "rii", "total")
 FEATURES = ("log_issue", "offer_price", "log_qib", "log_hni", "log_rii", "log_total")
 LABELS = ("Issue size", "Offer price", "QIB", "HNI", "Retail", "Total subscription")
 SOURCE_URL = "https://github.com/nathriddhima/Indian-IPO-EDA/blob/main/Initial%20Public%20Offering%2000.csv"
+RAW_DATA_URL = "https://raw.githubusercontent.com/nathriddhima/Indian-IPO-EDA/main/Initial%20Public%20Offering%2000.csv"
 
 
 def _numeric(series):
     return pd.to_numeric(series.astype(str).str.replace(",", "", regex=False), errors="coerce")
 
 
+def ensure_dataset():
+    """Fetch the source dataset into a local cache (do not republish the CSV)."""
+    if CSV_PATH.is_file():
+        return
+    CSV_PATH.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        urlretrieve(RAW_DATA_URL, CSV_PATH)
+    except Exception as exc:
+        raise RuntimeError("Could not download the historical dataset. Download it manually from "
+                           + SOURCE_URL + " and save it as backend/data/ipo_history.csv.") from exc
+
+
 def load_dataset():
+    ensure_dataset()
     frame = pd.read_csv(CSV_PATH, encoding="cp1252").iloc[:, :13].copy()
     frame.columns = ["date", "name", "issue_size", "qib", "hni", "rii", "total",
                      "offer_price", "list_price", "gain", "cmp_bse", "cmp_nse", "cur_gain"]
