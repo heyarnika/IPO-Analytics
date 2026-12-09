@@ -163,7 +163,7 @@ IPO-Analytics/
 
 ## Dataset attribution and use
 
-The historical CSV is sourced from [nathriddhima/Indian-IPO-EDA](https://github.com/nathriddhima/Indian-IPO-EDA). That source currently does not indicate a repository license. **This project's Git history does not retain a copy of the CSV**; the code downloads it to a local, gitignored cache. Check the original source's permissions before redistributing the CSV or publishing it elsewhere.
+The historical CSV is sourced from [nathriddhima/Indian-IPO-EDA](https://github.com/nathriddhima/Indian-IPO-EDA). That source currently does not indicate a repository license. **The current project files do not track the CSV**; the code downloads it to a local, gitignored cache. An early development commit briefly contained the CSV, so it remains in repository history unless that history is rewritten. Check the original source's permissions before redistributing the CSV or publishing it elsewhere.
 
 ## Important limitations
 
